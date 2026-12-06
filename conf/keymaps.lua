@@ -242,22 +242,22 @@ bind_dir_move("up", "u")
 bind_dir_move("down", "d")
 
 -- Multi-monitor Focus & Move Window Across Monitors
-hl.bind(mod .. " + ALT + left", hl.dsp.focus({ monitor = "l" }), { description = "Focus left monitor" })
-hl.bind(mod .. " + ALT + right", hl.dsp.focus({ monitor = "r" }), { description = "Focus right monitor" })
-hl.bind(mod .. " + ALT + SHIFT + left", hl.dsp.window.move({ monitor = "l" }), { description = "Move window to left monitor" })
-hl.bind(mod .. " + ALT + SHIFT + right", hl.dsp.window.move({ monitor = "r" }), { description = "Move window to right monitor" })
+hl.bind(mod .. " + CTRL + left", hl.dsp.focus({ monitor = "l" }), { description = "Focus left monitor" })
+hl.bind(mod .. " + CTRL + right", hl.dsp.focus({ monitor = "r" }), { description = "Focus right monitor" })
+hl.bind(mod .. " + CTRL + SHIFT + left", hl.dsp.window.move({ monitor = "l" }), { description = "Move window to left monitor" })
+hl.bind(mod .. " + CTRL + SHIFT + right", hl.dsp.window.move({ monitor = "r" }), { description = "Move window to right monitor" })
 
 -- Windows 11-style Snap Tiling shortcuts in `lua:floating` mode
-hl.bind(mod .. " + CTRL + left", function()
+hl.bind(mod .. " + ALT + left", function()
 	if floating_layout.snap_active then floating_layout.snap_active("left") end
 end, { description = "Smart snap window left" })
-hl.bind(mod .. " + CTRL + right", function()
+hl.bind(mod .. " + ALT + right", function()
 	if floating_layout.snap_active then floating_layout.snap_active("right") end
 end, { description = "Smart snap window right" })
-hl.bind(mod .. " + CTRL + up", function()
+hl.bind(mod .. " + ALT + up", function()
 	if floating_layout.snap_active then floating_layout.snap_active("up") end
 end, { description = "Smart snap window up / corner / maximize" })
-hl.bind(mod .. " + CTRL + down", function()
+hl.bind(mod .. " + ALT + down", function()
 	if floating_layout.snap_active then floating_layout.snap_active("down") end
 end, { description = "Smart snap window down / corner / restore" })
 
