@@ -33,9 +33,9 @@ end
 
 local floating_layout = require("conf.floating_layout")
 
--- 1. Cycle the active workspace between Floating (`lua:floating`), Scrolling, and Dwindle layouts
+-- 1. Cycle the active workspace between Dwindle, Scrolling, and Floating (`lua:floating`) layouts
 --    with native Quickshell OSD feedback.
-local hypr_layouts = { floating_layout.LAYOUT_NAME, "scrolling", "dwindle" }
+local hypr_layouts = { "dwindle", "scrolling", floating_layout.LAYOUT_NAME }
 
 local function cycle_workspace_layout(step)
 	local workspace = hl.get_active_workspace()
@@ -43,7 +43,7 @@ local function cycle_workspace_layout(step)
 		return
 	end
 
-	local cur = floating_layout.normalize(workspace.tiled_layout or floating_layout.LAYOUT_NAME)
+	local cur = floating_layout.normalize(workspace.tiled_layout or "dwindle")
 	local idx = nil
 	for i, name in ipairs(hypr_layouts) do
 		if name == cur then

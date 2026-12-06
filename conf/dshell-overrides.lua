@@ -11,7 +11,7 @@ hl.config({
 		dim_inactive = false,
 	},
 	general = {
-		layout = 'lua:floating',
+		layout = 'dwindle',
 	},
 	input = {
 		kb_layout = 'us',

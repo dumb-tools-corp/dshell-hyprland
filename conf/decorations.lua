@@ -8,7 +8,7 @@ hl.config({
 		gaps_in = 5,
 		gaps_out = 11,
 		border_size = 1,
-		layout = "lua:floating",
+		layout = "dwindle",
 		resize_on_border = true,
 		allow_tearing = false,
 		col = {
