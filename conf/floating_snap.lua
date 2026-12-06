@@ -373,6 +373,9 @@ function S.init(M, helpers)
 	local pre_snap_sizes = {}
 	-- Per-window tracked snapped split slot { [win_key] = { slot = {rx,ry,rw,rh}, box = {x,y,w,h} } }
 	local snapped_slots = {}
+	-- Active top-bar snap layout template per workspace so newly opened windows fill remaining slots
+	-- { [ws_id] = { layout_idx = number, slots = { { rx, ry, rw, rh, win_key = string|nil }, ... } } }
+	local active_ws_layouts = {}
 	-- Per-window border-respecting floating maximize state
 	local maximized_windows = {}
 	local pre_max_geom = {}
@@ -733,6 +736,137 @@ function S.init(M, helpers)
 		return ok
 	end
 
+	local function ws_layout_id(ws)
+		if not ws then
+			return nil
+		end
+		if ws.addressable_name and tostring(ws.addressable_name) ~= "" then
+			return tostring(ws.addressable_name)
+		end
+		if ws.id ~= nil then
+			return tostring(ws.id)
+		end
+		return nil
+	end
+
+	local function prune_ws_layout(ws)
+		local wid = ws_layout_id(ws)
+		if not wid then
+			return nil
+		end
+		local rec = active_ws_layouts[wid]
+		if not rec or type(rec.slots) ~= "table" then
+			return nil
+		end
+		local m = get_monitor_metrics(ws.monitor)
+		local occupied = 0
+		local empty = 0
+		for _, sl in ipairs(rec.slots) do
+			if sl.win_key then
+				local w = get_window_by_key(sl.win_key)
+				local w_ws_id = w and ws_layout_id(w.workspace) or nil
+				local still_valid = false
+				if w and w.mapped and not w.hidden and w_ws_id == wid and (not w.fullscreen or w.fullscreen == 0) then
+					local sb = slot_box(m.area, sl.rx, sl.ry, sl.rw, sl.rh, cfg.gap)
+					local wb = get_win_box(w)
+					if snapped_slots[sl.win_key] or (wb and box_roughly_matches(wb, sb, 56)) then
+						still_valid = true
+					end
+				end
+				if still_valid then
+					occupied = occupied + 1
+				else
+					sl.win_key = nil
+					empty = empty + 1
+				end
+			else
+				empty = empty + 1
+			end
+		end
+		if occupied == 0 or empty == 0 then
+			active_ws_layouts[wid] = nil
+			return nil
+		end
+		return rec
+	end
+
+	local function record_ws_snap_layout(ws, m, layout_idx, chosen_slot_idx, wkey)
+		local wid = ws_layout_id(ws)
+		local lay = SNAP_LAYOUTS[layout_idx]
+		if not wid or not lay or type(lay.slots) ~= "table" or #lay.slots < 2 then
+			return
+		end
+		local slots = {}
+		local area = m and m.area or get_monitor_metrics(ws.monitor).area
+		local others = list_workspace_candidates(ws, wkey and { [wkey] = true } or nil)
+		for i, sl in ipairs(lay.slots) do
+			local occ_key = nil
+			if i == chosen_slot_idx then
+				occ_key = wkey
+			else
+				local sb = slot_box(area, sl.rx, sl.ry, sl.rw, sl.rh, cfg.gap)
+				for _, ow in ipairs(others) do
+					local ok_key = win_key(ow)
+					local wb = get_win_box(ow)
+					if ok_key and wb and (snapped_slots[ok_key] or detect_window_slot(ow, area))
+						and box_roughly_matches(wb, sb, 48) then
+						occ_key = ok_key
+						break
+					end
+				end
+			end
+			slots[i] = { rx = sl.rx, ry = sl.ry, rw = sl.rw, rh = sl.rh, win_key = occ_key }
+		end
+		active_ws_layouts[wid] = { layout_idx = layout_idx, slots = slots }
+		prune_ws_layout(ws)
+	end
+
+	local function mark_ws_layout_slot_occupied(ws, area, slot_meta, wkey)
+		local wid = ws_layout_id(ws)
+		if not wid or not slot_meta or not wkey then
+			return
+		end
+		local rec = active_ws_layouts[wid]
+		if not rec or type(rec.slots) ~= "table" then
+			return
+		end
+		for _, sl in ipairs(rec.slots) do
+			if math.abs(sl.rx - slot_meta[1]) < 0.03 and math.abs(sl.ry - slot_meta[2]) < 0.03
+				and math.abs(sl.rw - slot_meta[3]) < 0.03 and math.abs(sl.rh - slot_meta[4]) < 0.03 then
+				sl.win_key = wkey
+				break
+			end
+		end
+		prune_ws_layout(ws)
+	end
+
+	local function remove_key_from_ws_layouts(key)
+		if not key then
+			return
+		end
+		for wid, rec in pairs(active_ws_layouts) do
+			if rec and type(rec.slots) == "table" then
+				local changed = false
+				local occupied = 0
+				for _, sl in ipairs(rec.slots) do
+					if sl.win_key == key then
+						sl.win_key = nil
+						changed = true
+					elseif sl.win_key ~= nil then
+						occupied = occupied + 1
+					end
+				end
+				if changed and occupied == 0 then
+					active_ws_layouts[wid] = nil
+				end
+			end
+		end
+	end
+
+	function M.on_window_left_workspace(key)
+		remove_key_from_ws_layouts(key)
+	end
+
 	local function trigger_snap_assist(snapped_key, ws, m, slot, default_comp_slot)
 		if not ws or not m then
 			return
@@ -786,6 +920,7 @@ function S.init(M, helpers)
 		if #unsnapped == 1 and (is_half_split_slot(slot) or has_snapped_other) then
 			local partner = unsnapped[1]
 			apply_box_with_settle(partner, comp_box, true, false, comp_slot, false)
+			mark_ws_layout_slot_occupied(ws, m.area, comp_slot, win_key(partner))
 			send_hide()
 			return
 		end
@@ -1233,9 +1368,13 @@ function S.init(M, helpers)
 
 				suppress_ticks = 14
 				if cand.is_max then
+					remove_key_from_ws_layouts(wkey)
 					apply_floating_maximize(win, true)
 				else
 					apply_box_to_window(win, target_box, true, false, slot_meta, false)
+					if cand.hl ~= nil and cand.hl >= 0 and cand.hs ~= nil and cand.hs >= 0 then
+						record_ws_snap_layout(target_ws or win.workspace, cand.mon, cand.hl + 1, cand.hs + 1, wkey)
+					end
 				end
 				if from_dwell then
 					pending_reapply = { key = wkey, box = target_box, slot = slot_meta, is_max = cand.is_max, ticks_left = 45 }
@@ -1690,7 +1829,69 @@ function S.init(M, helpers)
 				break
 			end
 		end
-		return apply_box_with_settle(win, box, true, focus_win, matched_slot, false)
+		local ok = apply_box_with_settle(win, box, true, focus_win, matched_slot, false)
+		if ok and matched_slot and win.workspace then
+			mark_ws_layout_slot_occupied(win.workspace, m.area, matched_slot, addr)
+		end
+		return ok
+	end
+
+	function M.try_snap_new_window(win)
+		if not cfg.enabled or not win or not win.mapped or win.hidden or win.pinned then
+			return false
+		end
+		if win.fullscreen and win.fullscreen ~= 0 then
+			return false
+		end
+		local ws = win.workspace
+		if not ws or not workspace_is_floating(ws) then
+			return false
+		end
+		local key = win_key(win)
+		if not key or snapped_slots[key] or maximized_windows[key] then
+			return false
+		end
+		-- Skip tiny transient/utility popups so dialogs never hijack a snap slot
+		local wb = get_win_box(win)
+		if wb and wb.w > 0 and wb.h > 0 and wb.w < 260 and wb.h < 200 then
+			return false
+		end
+		local rec = prune_ws_layout(ws)
+		if not rec then
+			return false
+		end
+		local m = get_monitor_metrics(ws.monitor)
+		local target_slot = nil
+		local target_box = nil
+		for _, sl in ipairs(rec.slots) do
+			if not sl.win_key then
+				local sb = slot_box(m.area, sl.rx, sl.ry, sl.rw, sl.rh, cfg.gap)
+				if not is_slot_occupied(ws, m.area, sb, { [key] = true }) then
+					target_slot = sl
+					target_box = sb
+					break
+				end
+			end
+		end
+		if not target_slot or not target_box then
+			prune_ws_layout(ws)
+			return false
+		end
+		-- Remember natural/preferred floating size before snapping so unsnap restores nicely
+		if not pre_snap_sizes[key] then
+			local rem = M.get_remembered_size and M.get_remembered_size(win) or nil
+			if rem and rem.w >= 200 and rem.h >= 150 then
+				pre_snap_sizes[key] = { w = rem.w, h = rem.h }
+			elseif wb and wb.w >= 260 and wb.h >= 200 and not (wb.w >= m.area.w * 0.90 and wb.h >= m.area.h * 0.90) then
+				pre_snap_sizes[key] = { w = wb.w, h = wb.h }
+			end
+		end
+		local slot_vec = { target_slot.rx, target_slot.ry, target_slot.rw, target_slot.rh }
+		target_slot.win_key = key
+		suppress_ticks = 14
+		apply_box_with_settle(win, target_box, false, true, slot_vec, false)
+		prune_ws_layout(ws)
+		return true
 	end
 
 	local NAMED_ZONES = {
@@ -2667,6 +2868,7 @@ function S.init(M, helpers)
 			last_float_geom[key] = nil
 			internal_fs_guard[key] = nil
 			settle_gen[key] = nil
+			remove_key_from_ws_layouts(key)
 			if drag.active and drag.win_key == key then
 				finish_drag(false)
 			end

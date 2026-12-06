@@ -488,6 +488,9 @@ local function float_single_window(win, area_hint, force)
 
 	-- Apply remembered per-app/window size if available, or default box when Hyprland left it full-screen/tiny
 	local fresh = get_window_by_key(key) or win
+	if not force and M.try_snap_new_window and M.try_snap_new_window(fresh) then
+		return
+	end
 	local cw, ch = get_window_size(fresh)
 	local needs_box = (remembered ~= nil)
 		or (cw <= 0 or ch <= 0)
@@ -716,14 +719,27 @@ hl.layout.register(M.LAYOUT_SHORT, {
 	end,
 })
 
--- Auto-float new windows opened on a floating workspace.
+-- Auto-float new windows opened on a floating workspace, and place them into any active snap layout slot.
 hl.on("window.open", function(win)
 	if not win then
 		return
 	end
 	local ws = win.workspace
-	if workspace_is_floating(ws) and not win.floating then
+	if not workspace_is_floating(ws) then
+		return
+	end
+	if not win.floating then
 		schedule_float_workspace(ws.addressable_name, nil, false)
+	else
+		local key = win_key(win)
+		if key and M.try_snap_new_window then
+			hl.timer(function()
+				local fresh = get_window_by_key(key)
+				if fresh and fresh.mapped and workspace_is_floating(fresh.workspace) then
+					M.try_snap_new_window(fresh)
+				end
+			end, { timeout = 45, type = "oneshot" })
+		end
 	end
 end)
 
@@ -745,6 +761,9 @@ hl.on("window.move_to_workspace", function(win, ws)
 		end
 	else
 		manually_tiled[key] = nil
+		if M.on_window_left_workspace then
+			M.on_window_left_workspace(key)
+		end
 		if auto_floated[key] then
 			hl.timer(function()
 				local fresh = get_window_by_key(key)
