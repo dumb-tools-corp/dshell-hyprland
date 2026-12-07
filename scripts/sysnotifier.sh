@@ -5,7 +5,7 @@
 
 set -uo pipefail
 
-RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 TOUCHPAD_STATE_FILE="${RUNTIME_DIR}/hypr_touchpad_disabled"
 DISPLAY_MODE_FILE="${RUNTIME_DIR}/hypr_display_mode"
 

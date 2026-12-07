@@ -7,7 +7,11 @@ set -uo pipefail
 RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 STATE_FILE="${RUNTIME_DIR}/dshell_caffeine_on"
 PID_FILE="${RUNTIME_DIR}/dshell_caffeine.pid"
+LOCK_FILE="${RUNTIME_DIR}/dshell_caffeine.lock"
 LEGACY_STATE_FILE="/tmp/caffeine_on"
+
+# Serialize concurrent invocations so rapid toggles cannot spawn duplicate inhibitors
+exec 9>"$LOCK_FILE" 2>/dev/null && flock -w 2 9 2>/dev/null || true
 
 # Clean up any legacy /tmp flag file
 rm -f "$LEGACY_STATE_FILE" 2>/dev/null || true
@@ -38,8 +42,14 @@ read_inhibitor_pid() {
   return 1
 }
 
+UNIT_NAME="dshell-caffeine.service"
+
+unit_is_active() {
+  command -v systemctl >/dev/null 2>&1 && systemctl --user is-active --quiet "$UNIT_NAME" 2>/dev/null
+}
+
 is_active() {
-  if read_inhibitor_pid >/dev/null 2>&1; then
+  if unit_is_active || read_inhibitor_pid >/dev/null 2>&1; then
     return 0
   fi
   return 1
@@ -58,6 +68,23 @@ enable_caffeine() {
 
   cleanup_stale
 
+  if command -v systemd-run >/dev/null 2>&1 && systemd-run \
+      --user \
+      --unit="$UNIT_NAME" \
+      --collect \
+      --quiet \
+      --property=Description="dshell Caffeine Idle Inhibitor" \
+      -- systemd-inhibit \
+        --what=idle \
+        --who=dshell-caffeine \
+        --why="Caffeine mode active" \
+        --mode=block \
+        sleep infinity >/dev/null 2>&1; then
+    touch "$STATE_FILE"
+    show_osd "󰅶" "Caffeine Enabled" "Idle timers inhibited (sleep lock stays active)"
+    return 0
+  fi
+
   nohup systemd-inhibit \
     --what=idle \
     --who=dshell-caffeine \
@@ -74,6 +101,10 @@ enable_caffeine() {
 
 disable_caffeine() {
   local was_on=0
+  if unit_is_active; then
+    was_on=1
+    systemctl --user stop "$UNIT_NAME" >/dev/null 2>&1 || true
+  fi
   local pid
   if pid=$(read_inhibitor_pid); then
     was_on=1

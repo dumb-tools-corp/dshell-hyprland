@@ -7,19 +7,20 @@ local session_env_vars = table.concat({
 	"LIBVA_DRIVER_NAME",
 	"XDG_SESSION_TYPE",
 	"XDG_SESSION_DESKTOP",
+	"XDG_SESSION_ID",
 }, " ")
 
 hl.on("hyprland.start", function()
 	local autostart_apps = {
 		-- Export Wayland/Hyprland session variables to D-Bus and systemd --user first,
-		-- clean up stale runtime toggle flags, then launch supervised user units.
+		-- clean up any prior caffeine inhibitor + stale runtime toggle flags, then launch supervised user units.
 		table.concat({
-			"dbus-update-activation-environment --systemd " .. session_env_vars,
-			"systemctl --user import-environment " .. session_env_vars,
-			"systemctl --user daemon-reload",
-			'rm -f /tmp/caffeine_on "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/dshell_caffeine_on" "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/dshell_caffeine.pid" "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr_touchpad_disabled"',
-			"systemctl --user restart quickshell.service awww-daemon.service udiskie.service dtheme-watch.service cliphist.service dshell-screensaver.service hypridle.service",
-		}, " && "),
+			"dbus-update-activation-environment --systemd " .. session_env_vars .. " || true",
+			"systemctl --user import-environment " .. session_env_vars .. " || true",
+			"~/.config/hypr/scripts/caffeine.sh off >/dev/null 2>&1 || true",
+			'rm -f /tmp/caffeine_on "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/dshell_caffeine_on" "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/dshell_caffeine.pid" "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr_touchpad_disabled" "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/hypr_display_mode"',
+			"systemctl --user restart quickshell.service awww-daemon.service udiskie.service dtheme-watch.service cliphist.service hypridle.service dshell-screensaver.service",
+		}, "; "),
 		"~/.local/bin/dshell-ctl list-wallpapers ~/Pictures/Wallpapers >/dev/null || true",
 		"hyprctl setcursor Win11Concept-Light 32",
 	}
